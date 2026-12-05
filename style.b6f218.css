@@ -6538,13 +6538,83 @@ body.login-locked {
   color: var(--text-muted);
   margin-left: 4px;
 }
-.welcome-popup-owner {
-  cursor: pointer;
-  transition: var(--transition);
+/* Collapsible boxes: height animates via grid-template-rows 0fr -> 1fr, so it
+   works for any content height without measuring in JS. */
+.welcome-popup-box {
+  gap: 0;
 }
-.welcome-popup-owner:hover {
-  border-color: var(--teal-300, var(--teal-500));
-  background: var(--teal-50);
+.welcome-popup-box-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.welcome-popup-box-head .welcome-popup-group-count {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.welcome-popup-chevron {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  transition: transform 0.25s ease;
+}
+.welcome-popup-box.open .welcome-popup-chevron {
+  transform: rotate(180deg);
+}
+.welcome-popup-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.25s ease;
+}
+.welcome-popup-box.open .welcome-popup-collapse {
+  grid-template-rows: 1fr;
+}
+.welcome-popup-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  visibility: hidden; /* keeps collapsed buttons out of tab order */
+  transition: visibility 0s linear 0.25s;
+}
+.welcome-popup-box.open .welcome-popup-collapse-inner {
+  visibility: visible;
+  transition-delay: 0s;
+}
+.welcome-popup-collapse-pad {
+  padding-top: 10px;
+}
+.welcome-popup-owner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.welcome-popup-owner-open {
+  align-self: flex-start;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--teal-600, var(--teal-500));
+  background: none;
+  border: none;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.welcome-popup-owner-open:hover {
+  text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-popup-collapse,
+  .welcome-popup-chevron {
+    transition: none;
+  }
 }
 .welcome-popup-owner-name {
   font-size: 0.85rem;
@@ -6566,8 +6636,7 @@ body.login-locked {
   line-height: 1.5;
   color: var(--text-secondary);
 }
-[data-theme="dark"] .welcome-popup-chip:hover,
-[data-theme="dark"] .welcome-popup-owner:hover {
+[data-theme="dark"] .welcome-popup-chip:hover {
   background: #16302C;
   border-color: #1F4641;
 }
