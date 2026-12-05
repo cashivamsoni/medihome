@@ -1362,12 +1362,12 @@ const ATTENTION_REASON_CONFIG = {
 };
 
 // The popup lists every flagged medicine at once, grouped by category (no
-// preview cap / "+N more"). Order: expired, expiring soon, then low stock
-// (which also holds out-of-stock medicines, tagged "finished").
+// preview cap / "+N more"). Order: expired, low stock (which also holds
+// out-of-stock medicines, tagged "finished"), then expiring soon.
 const WELCOME_POPUP_GROUPS = [
   { reasons: ['expired'],             label: 'Expired',      icon: 'fa-ban',                  cls: 'attn-expired' },
-  { reasons: ['expiring'],            label: 'Expiring',     icon: 'fa-hourglass-half',       cls: 'attn-expiring' },
-  { reasons: ['finished', 'low'],     label: 'Low quantity', icon: 'fa-triangle-exclamation', cls: 'attn-low' }
+  { reasons: ['finished', 'low'],     label: 'Low quantity', icon: 'fa-triangle-exclamation', cls: 'attn-low' },
+  { reasons: ['expiring'],            label: 'Expiring',     icon: 'fa-hourglass-half',       cls: 'attn-expiring' }
 ];
 
 // Per-owner health alerts for the popup, from the Health Diary: doses that
