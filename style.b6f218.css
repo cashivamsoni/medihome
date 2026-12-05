@@ -6477,6 +6477,100 @@ body.login-locked {
   border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
+/* Grouped medicine lists + owner health alerts (all names visible at once) */
+.welcome-popup-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 2px 0 -2px;
+}
+.welcome-popup-group,
+.welcome-popup-owner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.welcome-popup-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-popup-group-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.welcome-popup-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.welcome-popup-chip {
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  transition: var(--transition);
+}
+.welcome-popup-chip:hover {
+  border-color: var(--teal-300, var(--teal-500));
+  background: var(--teal-50);
+}
+.welcome-popup-chip-detail {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+.welcome-popup-owner {
+  cursor: pointer;
+  transition: var(--transition);
+}
+.welcome-popup-owner:hover {
+  border-color: var(--teal-300, var(--teal-500));
+  background: var(--teal-50);
+}
+.welcome-popup-owner-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.welcome-popup-owner-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.welcome-popup-owner-line .welcome-popup-item-badge {
+  margin-top: 1px;
+}
+.welcome-popup-owner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+[data-theme="dark"] .welcome-popup-chip:hover,
+[data-theme="dark"] .welcome-popup-owner:hover {
+  background: #16302C;
+  border-color: #1F4641;
+}
 @media (max-width: 480px) {
   .welcome-popup-overlay {
     align-items: center;
