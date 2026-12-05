@@ -1344,7 +1344,10 @@ function buildAttentionList() {
   // Priority order — each medicine appears once, tagged with its single
   // most urgent reason: expired (dispose now) > out of stock (can't take
   // it at all) > low stock (reorder soon) > expiring soon (reorder ahead).
-  medicines.forEach(m => { if (isExpiredMed(m.expiryDate)) add(m, 'expired'); });
+  // An expired medicine with zero stock left is just a placeholder kept to save
+  // re-entering its details on reorder — nothing to dispose, so it falls through
+  // to "out of stock" (reorder) below instead of being told to dispose.
+  medicines.forEach(m => { if (isExpiredMed(m.expiryDate) && m.quantity !== 0) add(m, 'expired'); });
   medicines.forEach(m => { if (m.quantity === 0) add(m, 'finished'); });
   medicines.forEach(m => { if (effectiveLowStock(m) && m.quantity > 0) add(m, 'low'); });
   medicines.forEach(m => { if (isExpiringSoonMed(m.expiryDate) && !isExpiredMed(m.expiryDate)) add(m, 'expiring'); });
