@@ -1436,6 +1436,18 @@ function maybeShowWelcomePopup() {
   }, 500);
 }
 
+// Boxes in the popup are collapsible (smooth height animation via CSS).
+// Flip to true to have them all open when the popup appears.
+const WELCOME_POPUP_START_EXPANDED = false;
+function toggleWelcomeBox(btn) {
+  const box = btn.closest('.welcome-popup-box');
+  if (!box) return;
+  const open = box.classList.toggle('open');
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  // Once it has finished opening, make sure the whole box is in view.
+  if (open) setTimeout(() => box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 260);
+}
+
 function renderWelcomePopup(items, ownerItems) {
   ownerItems = ownerItems || [];
   const expiredCount  = items.filter(x => x.reason === 'expired').length;
@@ -1454,6 +1466,7 @@ function renderWelcomePopup(items, ownerItems) {
   if (viewAllBtn) viewAllBtn.style.display = items.length ? '' : 'none';
 
   const slotName = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const startOpen = WELCOME_POPUP_START_EXPANDED ? ' open' : '';
   let html = '';
 
   if (items.length) {
@@ -1468,12 +1481,15 @@ function renderWelcomePopup(items, ownerItems) {
         return `<button type="button" class="welcome-popup-chip" title="${escHtml(ownerLabel(m.owner))}" onclick="dismissWelcomePopup(); scrollToMedicine('${m.id}');">${escHtml(m.name)}<span class="welcome-popup-chip-detail">${escHtml(detail)}</span></button>`;
       }).join('');
       return `
-    <div class="welcome-popup-group">
-      <div class="welcome-popup-group-head">
+    <div class="welcome-popup-group welcome-popup-box${startOpen}">
+      <button type="button" class="welcome-popup-box-head" aria-expanded="${WELCOME_POPUP_START_EXPANDED}" onclick="toggleWelcomeBox(this)">
         <span class="welcome-popup-item-badge ${g.cls}"><i class="fa-solid ${g.icon}"></i> ${g.label}</span>
         <span class="welcome-popup-group-count">${rows.length}</span>
-      </div>
-      <div class="welcome-popup-chips">${chips}</div>
+        <i class="fa-solid fa-chevron-down welcome-popup-chevron"></i>
+      </button>
+      <div class="welcome-popup-collapse"><div class="welcome-popup-collapse-inner"><div class="welcome-popup-collapse-pad">
+        <div class="welcome-popup-chips">${chips}</div>
+      </div></div></div>
     </div>`;
     }).join('');
   }
@@ -1482,9 +1498,18 @@ function renderWelcomePopup(items, ownerItems) {
   // has a missed dose or an ongoing health issue.
   if (ownerItems.length) {
     html += `<div class="welcome-popup-section-title"><i class="fa-solid fa-heart-pulse"></i> Family health</div>`;
-    html += ownerItems.map(o => `
-    <div class="welcome-popup-owner" onclick="openHealthDiaryFromWelcome('${o.key}')" title="Open Health Diary">
-      <div class="welcome-popup-owner-name">${escHtml(o.label)}</div>
+    html += ownerItems.map(o => {
+      const summary = [];
+      if (o.missed.length) summary.push(`${o.missed.length} missed dose${o.missed.length > 1 ? 's' : ''}`);
+      if (o.issues.length) summary.push(`${o.issues.length} health issue${o.issues.length > 1 ? 's' : ''}`);
+      return `
+    <div class="welcome-popup-owner welcome-popup-box${startOpen}">
+      <button type="button" class="welcome-popup-box-head" aria-expanded="${WELCOME_POPUP_START_EXPANDED}" onclick="toggleWelcomeBox(this)">
+        <span class="welcome-popup-owner-name">${escHtml(o.label)}</span>
+        <span class="welcome-popup-group-count">${summary.join(' · ')}</span>
+        <i class="fa-solid fa-chevron-down welcome-popup-chevron"></i>
+      </button>
+      <div class="welcome-popup-collapse"><div class="welcome-popup-collapse-inner"><div class="welcome-popup-collapse-pad welcome-popup-owner-body">
       ${o.missed.length ? `<div class="welcome-popup-owner-line">
         <span class="welcome-popup-item-badge attn-low"><i class="fa-solid fa-capsules"></i> Missed dose</span>
         <span class="welcome-popup-owner-text">${o.missed.map(x => `${escHtml(x.name)} <span class="welcome-popup-chip-detail">(${x.slots.map(slotName).join(', ')})</span>`).join(', ')}</span>
@@ -1493,7 +1518,10 @@ function renderWelcomePopup(items, ownerItems) {
         <span class="welcome-popup-item-badge attn-expiring"><i class="fa-solid fa-notes-medical"></i> Health issue</span>
         <span class="welcome-popup-owner-text">${o.issues.map(x => `${escHtml(x.name)}${x.detail ? ` <span class="welcome-popup-chip-detail">(${escHtml(x.detail)})</span>` : ''}`).join(', ')}</span>
       </div>` : ''}
-    </div>`).join('');
+      <button type="button" class="welcome-popup-owner-open" onclick="openHealthDiaryFromWelcome('${o.key}')">Open Health Diary <i class="fa-solid fa-arrow-right"></i></button>
+      </div></div></div>
+    </div>`;
+    }).join('');
   }
 
   const listEl = document.getElementById('welcomePopupList');
@@ -1606,6 +1634,18 @@ function computePendingDoses(key, active) {
   //   not scheduled) -> nothing is expected, so it never shows as pending
   // Each (medicine, slot) pair is counted once even if the same medicine
   // appears on more than one active entry.
+  // A dose ticked today counts as taken no matter which of this owner's
+  // entries it was ticked on. The same medicine can sit on two entries (e.g.
+  // the same issue logged on different days); judging each entry on its own
+  // used to flag yesterday's entry as "missed" even though today's dose was
+  // ticked on the other one.
+  const takenToday = new Set();
+  healthDiary.filter(e => e.owner === key).forEach(e => {
+    const byMed = getAllDoseTimesForDay(e, todayStr);
+    Object.keys(byMed).forEach(med => {
+      (byMed[med] || []).forEach(slot => takenToday.add(`${(med || e.issue || '').toLowerCase().trim()}|${slot}`));
+    });
+  });
   const pending = new Map();
   active.forEach(e => {
     const meds = getEntryMedicineList(e);
@@ -1613,11 +1653,10 @@ function computePendingDoses(key, active) {
     rows.forEach(med => {
       const expectedSlots = getDoseTimesForDay(e, yesterdayStr, med);
       if (!expectedSlots.length) return;
-      const takenToday = new Set(getDoseTimesForDay(e, todayStr, med));
       dueSlots.forEach(slot => {
-        if (expectedSlots.includes(slot) && !takenToday.has(slot)) {
-          const k = `${(med || e.issue || '').toLowerCase().trim()}|${slot}`;
-          if (!pending.has(k)) pending.set(k, { name: med || e.issue || 'Dose', slot });
+        const k = `${(med || e.issue || '').toLowerCase().trim()}|${slot}`;
+        if (expectedSlots.includes(slot) && !takenToday.has(k) && !pending.has(k)) {
+          pending.set(k, { name: med || e.issue || 'Dose', slot });
         }
       });
     });
