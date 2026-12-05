@@ -657,6 +657,7 @@ let defaultBranchId = null;   // branch that auto-loads on every refresh
 let _branchInitialized = false; // true once the first real page load has run
 let _welcomePopupShownThisSession = false; // shows once per real page load, not on every background sync
 let _welcomeAttentionItems = [];
+let _welcomeOwnerItems = [];
 
 // Units that are countable → auto low-stock
 const COUNTABLE_UNITS = [
@@ -1331,8 +1332,9 @@ function renderReorderAlert(list) {
 
 // ── Welcome / Attention Needed popup ─────────────────────────
 // A quick-glance notification of anything that needs acting on right now —
-// expired medicines (dispose), 0-stock/low-stock medicines (reorder), and
-// medicines expiring within 6 months (reorder ahead of time) — surfaced once
+// expired medicines (dispose), 0-stock/low-stock medicines (reorder), medicines
+// expiring within 6 months (reorder ahead of time), plus per-owner missed doses
+// and ongoing health issues from the Health Diary — surfaced once
 // per real page load instead of relying on someone to notice the persistent
 // "Reorder Needed" section or scroll through the full list.
 function buildAttentionList() {
@@ -1355,15 +1357,73 @@ const ATTENTION_REASON_CONFIG = {
   low:      { label: 'Running low',       icon: 'fa-triangle-exclamation', cls: 'attn-low' },
   expiring: { label: 'Expiring soon',     icon: 'fa-hourglass-half',     cls: 'attn-expiring' }
 };
-const WELCOME_POPUP_PREVIEW_MAX = 5;
+
+// The popup lists every flagged medicine at once, grouped by category (no
+// preview cap / "+N more"). Order: expired, expiring soon, then low stock
+// (which also holds out-of-stock medicines, tagged "finished").
+const WELCOME_POPUP_GROUPS = [
+  { reasons: ['expired'],             label: 'Expired',      icon: 'fa-ban',                  cls: 'attn-expired' },
+  { reasons: ['expiring'],            label: 'Expiring',     icon: 'fa-hourglass-half',       cls: 'attn-expiring' },
+  { reasons: ['finished', 'low'],     label: 'Low quantity', icon: 'fa-triangle-exclamation', cls: 'attn-low' }
+];
+
+// Per-owner health alerts for the popup, from the Health Diary: doses that
+// were missed today and ongoing (uncured) health issues. Only owners who
+// actually have something are returned, so an all-clear owner never shows.
+function buildOwnerAttentionList() {
+  const out = [];
+  const todayStr = getTodayLocalStr();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  customOwners.filter(o => o.key !== 'shared').forEach(o => {
+    const active = getActiveHealthEntries(o.key);
+    if (!active.length) return;
+
+    // Missed doses, grouped per medicine: { name, slots: ['morning', ...] }
+    const byMed = new Map();
+    computePendingDoses(o.key, active).forEach(({ name, slot }) => {
+      if (!byMed.has(name)) byMed.set(name, []);
+      byMed.get(name).push(slot);
+    });
+    const missed = Array.from(byMed, ([name, slots]) => ({
+      name,
+      slots: DOSE_TIME_ORDER.filter(t => slots.includes(t))
+    }));
+
+    // Ongoing issues. "General / Preventive" isn't a real problem (e.g. a
+    // daily vitamin), so it never counts as a health issue needing attention.
+    const issues = [];
+    const seenIssues = new Set();
+    active.forEach(e => {
+      const name = (e.issue || '').trim();
+      const k = name.toLowerCase();
+      if (!name || k === 'general / preventive' || seenIssues.has(k)) return;
+      seenIssues.add(k);
+      const dates = getCheckInDates(e);
+      const last = dates[dates.length - 1] || e.lastActiveDate || e.date || '';
+      const parts = [];
+      if ((e.checkInCount || 1) > 1) parts.push(`Day ${e.checkInCount}`);
+      const lm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(last);
+      if (lm && last !== todayStr) {
+        const gap = Math.round((today - new Date(+lm[1], +lm[2] - 1, +lm[3])) / 86400000);
+        if (gap >= 3) parts.push(`no update in ${gap} days`);
+      }
+      issues.push({ name, detail: parts.join(' · ') });
+    });
+
+    if (missed.length || issues.length) out.push({ key: o.key, label: o.short || o.key, missed, issues });
+  });
+  return out;
+}
 
 function maybeShowWelcomePopup() {
   if (_welcomePopupShownThisSession) return;
   _welcomePopupShownThisSession = true;
   const items = buildAttentionList();
-  if (!items.length) return; // nothing wrong — don't interrupt with an empty/all-clear popup
+  const ownerItems = buildOwnerAttentionList();
+  if (!items.length && !ownerItems.length) return; // nothing wrong — don't interrupt with an empty/all-clear popup
   _welcomeAttentionItems = items;
-  renderWelcomePopup(items);
+  _welcomeOwnerItems = ownerItems;
+  renderWelcomePopup(items, ownerItems);
   // A brief delay so the popup arrives like a notification landing a beat
   // after the homepage has settled, rather than flashing in instantly
   // before the person has even seen the page.
@@ -1376,10 +1436,8 @@ function maybeShowWelcomePopup() {
   }, 500);
 }
 
-function renderWelcomePopup(items) {
-  const preview = items.slice(0, WELCOME_POPUP_PREVIEW_MAX);
-  const remaining = items.length - preview.length;
-
+function renderWelcomePopup(items, ownerItems) {
+  ownerItems = ownerItems || [];
   const expiredCount  = items.filter(x => x.reason === 'expired').length;
   const reorderCount  = items.filter(x => x.reason === 'finished' || x.reason === 'low').length;
   const expiringCount = items.filter(x => x.reason === 'expiring').length;
@@ -1387,23 +1445,67 @@ function renderWelcomePopup(items) {
   if (expiredCount)  subParts.push(`${expiredCount} to dispose`);
   if (reorderCount)  subParts.push(`${reorderCount} to reorder`);
   if (expiringCount) subParts.push(`${expiringCount} expiring soon`);
+  if (ownerItems.length) subParts.push(`${ownerItems.length} health alert${ownerItems.length > 1 ? 's' : ''}`);
   document.getElementById('welcomePopupSub').textContent = subParts.join(' · ');
 
-  document.getElementById('welcomePopupList').innerHTML = preview.map(({ m, reason }) => {
-    const cfg = ATTENTION_REASON_CONFIG[reason];
-    const detail = (reason === 'expired' || reason === 'expiring')
-      ? formatExpiry(m.expiryDate)
-      : (m.quantity === 0 ? 'Finished' : stockLeftText(m));
-    return `
-    <div class="welcome-popup-item" onclick="dismissWelcomePopup(); scrollToMedicine('${m.id}');">
-      <span class="welcome-popup-item-icon">${getFormIcon(m.form)}</span>
-      <span class="welcome-popup-item-info">
-        <span class="welcome-popup-item-name">${escHtml(m.name)}</span>
-        <span class="welcome-popup-item-meta">${escHtml(ownerLabel(m.owner))} · ${escHtml(detail)}</span>
-      </span>
-      <span class="welcome-popup-item-badge ${cfg.cls}"><i class="fa-solid ${cfg.icon}"></i> ${cfg.label}</span>
+  // "View All" jumps to the medicine filters, so it only makes sense when
+  // there are flagged medicines — owner-only popups hide it.
+  const viewAllBtn = document.querySelector('#welcomePopupOverlay .btn-save');
+  if (viewAllBtn) viewAllBtn.style.display = items.length ? '' : 'none';
+
+  const slotName = s => s.charAt(0).toUpperCase() + s.slice(1);
+  let html = '';
+
+  if (items.length) {
+    if (ownerItems.length) html += `<div class="welcome-popup-section-title"><i class="fa-solid fa-pills"></i> Medicines</div>`;
+    html += WELCOME_POPUP_GROUPS.map(g => {
+      const rows = items.filter(x => g.reasons.includes(x.reason));
+      if (!rows.length) return '';
+      const chips = rows.map(({ m, reason }) => {
+        let detail;
+        if (reason === 'expired' || reason === 'expiring') detail = formatExpiry(m.expiryDate).replace(/^Expired /, '').replace(/^Exp: /, '');
+        else detail = m.quantity === 0 ? 'finished' : stockLeftText(m);
+        return `<button type="button" class="welcome-popup-chip" title="${escHtml(ownerLabel(m.owner))}" onclick="dismissWelcomePopup(); scrollToMedicine('${m.id}');">${escHtml(m.name)}<span class="welcome-popup-chip-detail">${escHtml(detail)}</span></button>`;
+      }).join('');
+      return `
+    <div class="welcome-popup-group">
+      <div class="welcome-popup-group-head">
+        <span class="welcome-popup-item-badge ${g.cls}"><i class="fa-solid ${g.icon}"></i> ${g.label}</span>
+        <span class="welcome-popup-group-count">${rows.length}</span>
+      </div>
+      <div class="welcome-popup-chips">${chips}</div>
     </div>`;
-  }).join('') + (remaining > 0 ? `<div class="welcome-popup-more">+ ${remaining} more need attention</div>` : '');
+    }).join('');
+  }
+
+  // Owner part — omitted entirely (no heading, no empty box) when no owner
+  // has a missed dose or an ongoing health issue.
+  if (ownerItems.length) {
+    html += `<div class="welcome-popup-section-title"><i class="fa-solid fa-heart-pulse"></i> Family health</div>`;
+    html += ownerItems.map(o => `
+    <div class="welcome-popup-owner" onclick="openHealthDiaryFromWelcome('${o.key}')" title="Open Health Diary">
+      <div class="welcome-popup-owner-name">${escHtml(o.label)}</div>
+      ${o.missed.length ? `<div class="welcome-popup-owner-line">
+        <span class="welcome-popup-item-badge attn-low"><i class="fa-solid fa-capsules"></i> Missed dose</span>
+        <span class="welcome-popup-owner-text">${o.missed.map(x => `${escHtml(x.name)} <span class="welcome-popup-chip-detail">(${x.slots.map(slotName).join(', ')})</span>`).join(', ')}</span>
+      </div>` : ''}
+      ${o.issues.length ? `<div class="welcome-popup-owner-line">
+        <span class="welcome-popup-item-badge attn-expiring"><i class="fa-solid fa-notes-medical"></i> Health issue</span>
+        <span class="welcome-popup-owner-text">${o.issues.map(x => `${escHtml(x.name)}${x.detail ? ` <span class="welcome-popup-chip-detail">(${escHtml(x.detail)})</span>` : ''}`).join(', ')}</span>
+      </div>` : ''}
+    </div>`).join('');
+  }
+
+  const listEl = document.getElementById('welcomePopupList');
+  listEl.innerHTML = html;
+  listEl.scrollTop = 0;
+}
+
+// Tapping an owner's alert opens the Health Diary on that owner's tab.
+function openHealthDiaryFromWelcome(key) {
+  dismissWelcomePopup();
+  currentHealthOwner = key;
+  openHealthDiary();
 }
 
 function dismissWelcomePopup() {
@@ -1454,11 +1556,10 @@ function localDateStrOf(input) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function computeOwnerHealthReminder(key) {
-  const now = new Date();
-  const todayStr = getTodayLocalStr();
-  const yesterdayStr = localDateStrOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-
+// Active (uncured, not-since-resolved) health diary entries for one owner.
+// Shared by the homepage reminder and the welcome popup so both always agree
+// on what counts as an ongoing problem.
+function getActiveHealthEntries(key) {
   // A problem that has since been resolved must not keep generating reminders
   // from the doses taken while it was still active. Cured entries are already
   // skipped, but the same issue can also exist as a separate, still-uncured
@@ -1476,7 +1577,7 @@ function computeOwnerHealthReminder(key) {
     if (d && (!resolvedOn[k] || d > resolvedOn[k])) resolvedOn[k] = d;
   });
 
-  const active = healthDiary.filter(e => {
+  return healthDiary.filter(e => {
     if (e.owner !== key || e.cured) return false;
     const k = issueKey(e);
     if (k && resolvedOn[k]) {
@@ -1486,8 +1587,14 @@ function computeOwnerHealthReminder(key) {
     }
     return true;
   });
-  if (!active.length) return { text: 'No active health concerns', ok: true };
+}
 
+// Doses that are due by now (today's slot time has passed) and were taken in
+// that slot yesterday, but aren't ticked yet today — as [{ name, slot }].
+function computePendingDoses(key, active) {
+  const now = new Date();
+  const todayStr = getTodayLocalStr();
+  const yesterdayStr = localDateStrOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   const hour = now.getHours();
   const dueSlots = DOSE_TIME_ORDER.filter(t => hour >= DOSE_DUE_HOUR[t]);
 
@@ -1499,7 +1606,7 @@ function computeOwnerHealthReminder(key) {
   //   not scheduled) -> nothing is expected, so it never shows as pending
   // Each (medicine, slot) pair is counted once even if the same medicine
   // appears on more than one active entry.
-  const pending = new Set();
+  const pending = new Map();
   active.forEach(e => {
     const meds = getEntryMedicineList(e);
     const rows = meds.length ? meds : [''];
@@ -1509,12 +1616,23 @@ function computeOwnerHealthReminder(key) {
       const takenToday = new Set(getDoseTimesForDay(e, todayStr, med));
       dueSlots.forEach(slot => {
         if (expectedSlots.includes(slot) && !takenToday.has(slot)) {
-          pending.add(`${(med || e.issue || '').toLowerCase().trim()}|${slot}`);
+          const k = `${(med || e.issue || '').toLowerCase().trim()}|${slot}`;
+          if (!pending.has(k)) pending.set(k, { name: med || e.issue || 'Dose', slot });
         }
       });
     });
   });
-  const missed = pending.size;
+  return Array.from(pending.values());
+}
+
+function computeOwnerHealthReminder(key) {
+  const now = new Date();
+  const active = getActiveHealthEntries(key);
+  if (!active.length) return { text: 'No active health concerns', ok: true };
+
+  const hour = now.getHours();
+  const dueSlots = DOSE_TIME_ORDER.filter(t => hour >= DOSE_DUE_HOUR[t]);
+  const missed = computePendingDoses(key, active).length;
 
   if (missed > 0) return { text: `${missed} dose${missed > 1 ? 's' : ''} pending today`, ok: false };
   if (!dueSlots.length) {
@@ -2544,6 +2662,7 @@ function reconcileBodyScrollLock() {
 // every modal, present and future, without touching each open function.
 const MODAL_OVERLAY_IDS = ['modal', 'mgmtModal', 'imgViewerModal', 'branchModal', 'healthDiaryModal', 'ownerProfileModal', 'quantityLogModal', 'trashBinModal', 'devicesModal', 'dlgOverlay', 'healthFormOverlay', 'deviceFormOverlay', 'avatarEditOverlay', 'welcomePopupOverlay'];
 function resetModalScrollToTop(overlay) {
+  if (!overlay) return;
   overlay.scrollTop = 0;
   overlay.querySelectorAll('*').forEach(el => { if (el.scrollTop) el.scrollTop = 0; });
 }
@@ -3439,6 +3558,9 @@ function manageField(fieldType) {
     btn.classList.toggle('active', btn.dataset.field === fieldType);
   });
   renderMgmtList();
+  // Switching tabs inside an already-open modal must land at the top of the
+  // new tab, not wherever the previous tab was scrolled to.
+  resetModalScrollToTop(document.getElementById('mgmtModal'));
   const modal = document.getElementById('mgmtModal');
   if (modal && modal.classList.contains('hidden')) {
     modal.classList.remove('hidden');
@@ -4257,6 +4379,7 @@ function selectProfileOwnerTab(key) {
   _rerollStickyNoteColor();
   renderProfileOwnerTabs();
   renderOwnerProfileContent();
+  resetModalScrollToTop(document.getElementById('ownerProfileModal')); // new owner's tab opens at its top
 }
 
 // Lazily creates (without saving) a blank profile record the first time an
@@ -5489,6 +5612,7 @@ function selectHealthOwnerTab(key) {
   if (search) search.value = '';
   renderHealthOwnerTabs();
   renderHealthDiaryList();
+  resetModalScrollToTop(document.getElementById('healthDiaryModal')); // new owner's tab opens at its top
 }
 
 function getFilteredHealthEntries(query) {
