@@ -1440,7 +1440,8 @@ function maybeShowWelcomePopup() {
 }
 
 // Boxes in the popup are collapsible (smooth height animation via CSS).
-// Flip to true to have them all open when the popup appears.
+// Flip to true to have them all open when the popup appears. (Owner cards
+// additionally open on their own whenever they have a missed dose.)
 const WELCOME_POPUP_START_EXPANDED = false;
 function toggleWelcomeBox(btn) {
   const box = btn.closest('.welcome-popup-box');
@@ -1502,12 +1503,15 @@ function renderWelcomePopup(items, ownerItems) {
   if (ownerItems.length) {
     html += `<div class="welcome-popup-section-title"><i class="fa-solid fa-heart-pulse"></i> Family health</div>`;
     html += ownerItems.map(o => {
+      // Open by default only when there's a missed dose (time-sensitive);
+      // an owner with just an ongoing health issue stays collapsed.
+      const ownerOpen = WELCOME_POPUP_START_EXPANDED || o.missed.length > 0;
       const summary = [];
       if (o.missed.length) summary.push(`${o.missed.length} missed dose${o.missed.length > 1 ? 's' : ''}`);
       if (o.issues.length) summary.push(`${o.issues.length} health issue${o.issues.length > 1 ? 's' : ''}`);
       return `
-    <div class="welcome-popup-owner welcome-popup-box${startOpen}">
-      <button type="button" class="welcome-popup-box-head" aria-expanded="${WELCOME_POPUP_START_EXPANDED}" onclick="toggleWelcomeBox(this)">
+    <div class="welcome-popup-owner welcome-popup-box${ownerOpen ? ' open' : ''}">
+      <button type="button" class="welcome-popup-box-head" aria-expanded="${ownerOpen}" onclick="toggleWelcomeBox(this)">
         <span class="welcome-popup-owner-name">${escHtml(o.label)}</span>
         <span class="welcome-popup-group-count">${summary.join(' · ')}</span>
         <i class="fa-solid fa-chevron-down welcome-popup-chevron"></i>
