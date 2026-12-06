@@ -90,8 +90,13 @@
         </div>
         <div class="header-actions">
           <button class="btn-ghost" onclick="resetToDefault()"><i class="fa-solid fa-arrows-rotate"></i> Reset</button>
-          <button class="btn-primary" onclick="openAdd()">
-            + Add Medicine
+          <button
+            class="btn-primary btn-add"
+            onclick="openAdd()"
+            aria-label="Add medicine"
+            title="Add medicine"
+          >
+            <i class="fa-solid fa-plus"></i>
           </button>
           <button
             class="btn-notif"
