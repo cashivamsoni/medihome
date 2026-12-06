@@ -94,6 +94,16 @@
             + Add Medicine
           </button>
           <button
+            class="btn-notif"
+            id="notifBtn"
+            onclick="openNotifications()"
+            aria-label="Notifications"
+            title="Notifications"
+          >
+            <i class="fa-solid fa-bell"></i>
+            <span class="notif-badge hidden" id="notifBadge">0</span>
+          </button>
+          <button
             class="btn-menu-toggle"
             id="menuToggleBtn"
             onclick="toggleAppMenu()"
@@ -1072,6 +1082,29 @@
       </div>
     </div>
 
+    <!-- ── Notifications Modal ─────────────────────────────── -->
+    <div id="notificationsModal" class="hidden mgmt-modal-overlay">
+      <div class="mgmt-modal-box">
+        <div class="mgmt-modal-header">
+          <h3>Notifications</h3>
+          <div class="mgmt-modal-header-actions">
+            <button id="notifClearBtn" class="qty-log-select-btn" onclick="clearNotifications()" title="Clear all notifications"><i class="fa-solid fa-broom"></i>Clear</button>
+            <button
+              class="modal-close"
+              onclick="closeNotifications()"
+              aria-label="Close"
+            >
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+        <div class="mgmt-modal-body">
+          <p class="branch-modal-hint mgmt-hint-tight">Missed doses, backup reminders and owner weight updates.</p>
+          <div class="mgmt-list health-diary-list" id="notifListContainer"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- ── Quantity Log Modal ──────────────────────────────── -->
     <div id="quantityLogModal" class="hidden mgmt-modal-overlay">
       <div class="mgmt-modal-box">
@@ -1664,6 +1697,8 @@
         setPersistence,
         browserLocalPersistence,
         browserSessionPersistence,
+        EmailAuthProvider,
+        reauthenticateWithCredential,
       } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
       const firebaseConfig = {
@@ -1694,6 +1729,19 @@
           ).then(() => signInWithEmailAndPassword(auth, email, password)),
         logout: () => signOut(auth),
         onChange: (cb) => onAuthStateChanged(auth, cb),
+        // Re-checks the password of the account that is signed in right now
+        // (used to guard destructive actions). Does not sign in again or
+        // change the session; rejects with a Firebase error if it is wrong.
+        reauth: (password) => {
+          const user = auth.currentUser;
+          if (!user || !user.email) {
+            return Promise.reject({ code: "auth/no-current-user" });
+          }
+          return reauthenticateWithCredential(
+            user,
+            EmailAuthProvider.credential(user.email, password)
+          );
+        },
       };
     </script>
 
