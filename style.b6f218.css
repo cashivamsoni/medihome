@@ -4614,18 +4614,19 @@ body.bulk-mode .timer-panel {
   height: 14px;       /* same box height as the hamburger and bell */
   line-height: 14px;
   transform-origin: 50% 50%;
+  /* Leaving hover: a slower, smooth ease back (a transition, not a keyframe
+     animation, so it also reverses gracefully if the pointer leaves mid-spin). */
+  transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .btn-add:hover i {
-  animation: plusSpin 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-@keyframes plusSpin {
-  0%   { transform: rotate(0) scale(1); }
-  50%  { transform: rotate(120deg) scale(1.25); }
-  100% { transform: rotate(180deg) scale(1); }
+  /* Entering hover: quarter turn with a springy overshoot. */
+  transform: rotate(90deg) scale(1.2);
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @media (prefers-reduced-motion: reduce) {
+  .btn-add i,
   .btn-add:hover i {
-    animation: none;
+    transition: none;
   }
 }
 
@@ -4705,6 +4706,11 @@ body.bulk-mode .timer-panel {
 }
 
 /* ── Notifications modal ─────────────────────────────────── */
+/* Stays open behind the modals its buttons open (Health Diary 1150, Health
+   Profile 1100, dialogs higher), so those always appear on top of it. */
+#notificationsModal {
+  z-index: 1090;
+}
 .qty-log-select-btn:disabled {
   opacity: 0.45;
   cursor: default;
