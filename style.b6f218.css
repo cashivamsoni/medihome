@@ -6929,3 +6929,59 @@ body.login-locked {
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), var(--shadow-md, 0 4px 16px rgba(15, 23, 42, 0.1));
 }
+
+/* ── Mini hover animations ───────────────────────────────────────────
+   Icon-only micro-interactions (the same idea as the bell / plus / menu
+   buttons). Deliberately narrow and safe:
+   - they only transform the <i> INSIDE a button, never the button itself, so
+     nothing in a layout (cards, lists, modal headers) can shift or reflow;
+   - transitions (not keyframes), so everything eases back smoothly even if
+     the pointer leaves mid-animation;
+   - real-hover devices only, so nothing "sticks" after a tap on a phone;
+   - switched off for people who prefer reduced motion.
+   Remove this whole block to undo all of it. */
+@media (hover: hover) {
+  /* Reset (header): the circular arrows make a half turn */
+  .header-actions .btn-ghost i {
+    transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .header-actions .btn-ghost:hover i {
+    transform: rotate(180deg);
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Medicine card actions: pen tilts as if writing, trash can tips over */
+  .btn-icon .fa-pen,
+  .btn-icon .fa-trash {
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .btn-icon:hover .fa-pen {
+    transform: rotate(-18deg) translate(1px, -1px) scale(1.1);
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .btn-icon:hover .fa-trash {
+    transform: rotate(14deg) scale(1.12);
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Every modal's close button: the cross makes a quarter turn */
+  .modal-close i {
+    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .modal-close:hover i {
+    transform: rotate(90deg);
+    transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .header-actions .btn-ghost i,
+  .header-actions .btn-ghost:hover i,
+  .btn-icon .fa-pen,
+  .btn-icon .fa-trash,
+  .btn-icon:hover .fa-pen,
+  .btn-icon:hover .fa-trash,
+  .modal-close i,
+  .modal-close:hover i {
+    transition: none;
+  }
+}
