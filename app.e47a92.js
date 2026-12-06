@@ -2300,20 +2300,29 @@ function renderOwnerNavChips() {
   const menuContainer = document.getElementById('menuOwnerChips');
   if (menuContainer) {
     menuContainer.innerHTML = customOwners.map(o => `
-      <button class="owner-chip" onclick="scrollToOwner('${o.key}');closeAppMenu()">${o.short}</button>
+      <button class="owner-chip${o.key === _activeOwnerKey ? ' active' : ''}" data-owner="${escHtml(o.key)}" onclick="scrollToOwner('${o.key}');closeAppMenu()">${o.short}</button>
     `).join('');
   }
   // Legacy: also fill old ownerNavChips if it still exists
   const container = document.getElementById('ownerNavChips');
   if (container) {
     container.innerHTML = customOwners.map(o => `
-      <button class="owner-chip" onclick="scrollToOwner('${o.key}')">${o.short}</button>
+      <button class="owner-chip${o.key === _activeOwnerKey ? ' active' : ''}" data-owner="${escHtml(o.key)}" onclick="scrollToOwner('${o.key}')">${o.short}</button>
     `).join('');
   }
+  scheduleOwnerSpy(); // chips were rebuilt — make sure the right one is lit
 }
 
 // ── Owner scroll nav ──────────────────────────────────────
 function scrollToOwner(owner) {
+  // Light the tapped chip straight away and keep it lit while the page glides
+  // there (see the scroll-spy below) — otherwise it would flash through every
+  // owner's chip on the way. Only for owners that actually have medicines.
+  if (medicines.some(m => m.owner === owner)) {
+    _ownerSpyLockKey = owner;
+    _activeOwnerKey = owner;
+    applyActiveOwnerChip();
+  }
   // Always reset filter to 'all' first so the section exists
   if (activeFilter !== 'all') {
     setFilter('all', document.querySelector('.stat-chip.total'));
@@ -2325,6 +2334,73 @@ function scrollToOwner(owner) {
 function _doScrollToOwner(owner) {
   const el = document.getElementById(`owner-${owner}`);
   if (el) scrollCardIntoView(el, 'smooth', 10);
+}
+
+// ── Owner chip scroll-spy ─────────────────────────────────
+// The owner chip whose section is currently at the top of the list is
+// highlighted (same look as the active filter chip). Works on whatever
+// sections are on screen, so it also follows filters and search results.
+let _activeOwnerKey = null;   // owner whose chip is lit
+let _ownerSpyLockKey = null;  // set by a chip tap; held until the user scrolls by hand
+let _ownerSpyRaf = 0;
+
+function computeActiveOwner() {
+  const sections = Array.from(document.querySelectorAll('#medicineList .owner-section'));
+  if (!sections.length) return null;
+  const keyOf = s => s.id.replace(/^owner-/, '');
+  if (_ownerSpyLockKey && sections.some(s => keyOf(s) === _ownerSpyLockKey)) return _ownerSpyLockKey;
+
+  // At the very bottom the last section may be too short to ever reach the
+  // top of the screen, so it takes over once you hit the end of the page.
+  const atBottom = window.scrollY > 0 &&
+    window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+  if (atBottom) return keyOf(sections[sections.length - 1]);
+
+  // Otherwise: the last section whose top has reached just below the sticky
+  // header + stats bar (a little slack so one that's about to arrive counts).
+  const header   = document.querySelector('.site-header');
+  const statsBar = document.querySelector('.stats-bar');
+  const refLine  = (header ? header.offsetHeight : 0) + (statsBar ? statsBar.offsetHeight : 0) + 60;
+  let current = sections[0];
+  for (const s of sections) {
+    if (s.getBoundingClientRect().top <= refLine) current = s; else break;
+  }
+  return keyOf(current);
+}
+
+function applyActiveOwnerChip() {
+  document.querySelectorAll('.owner-chip[data-owner]').forEach(chip => {
+    chip.classList.toggle('active', chip.dataset.owner === _activeOwnerKey);
+  });
+}
+
+function updateActiveOwnerChip() {
+  _ownerSpyRaf = 0;
+  const key = computeActiveOwner();
+  if (key !== _activeOwnerKey) {
+    _activeOwnerKey = key;
+    applyActiveOwnerChip();
+  }
+}
+
+function scheduleOwnerSpy() {
+  if (!_ownerSpyRaf) _ownerSpyRaf = requestAnimationFrame(updateActiveOwnerChip);
+}
+
+function initOwnerScrollSpy() {
+  window.addEventListener('scroll', scheduleOwnerSpy, { passive: true });
+  window.addEventListener('resize', scheduleOwnerSpy, { passive: true });
+  // Any hand-driven scroll (wheel, touch, keys, dragging the scrollbar) ends
+  // the "just tapped a chip" hold, so the highlight follows the page again.
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(ev => {
+    window.addEventListener(ev, () => {
+      if (_ownerSpyLockKey) { _ownerSpyLockKey = null; scheduleOwnerSpy(); }
+    }, { passive: true });
+  });
+  // Sections are rebuilt on every render, filter change and search.
+  const list = document.getElementById('medicineList');
+  if (list) new MutationObserver(scheduleOwnerSpy).observe(list, { childList: true });
+  scheduleOwnerSpy();
 }
 
 // ── Search ───────────────────────────────────────────────────
@@ -2637,6 +2713,7 @@ function initScrollFeatures() {
     btn.classList.toggle('visible', window.scrollY > 320);
   }, { passive:true });
   btn.addEventListener('click', () => window.scrollTo({ top:0, behavior:'smooth' }));
+  initOwnerScrollSpy();
 }
 
 // ── Medicine Timer ──────────────────────────────────────────
