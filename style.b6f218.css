@@ -4597,6 +4597,38 @@ body.bulk-mode .timer-panel {
   border-color: rgba(255, 255, 255, 0.7);
 }
 
+/* ── Add Medicine (icon-only "+" in header, same size as bell / menu) ── */
+.btn-add {
+  padding: 8px 11px;
+  font-size: 1rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-add:active {
+  transform: scale(0.94);
+}
+.btn-add i {
+  display: block;
+  height: 14px;       /* same box height as the hamburger and bell */
+  line-height: 14px;
+  transform-origin: 50% 50%;
+}
+.btn-add:hover i {
+  animation: plusSpin 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes plusSpin {
+  0%   { transform: rotate(0) scale(1); }
+  50%  { transform: rotate(120deg) scale(1.25); }
+  100% { transform: rotate(180deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-add:hover i {
+    animation: none;
+  }
+}
+
 /* ── Notification Bell (in header, same glass style as the menu toggle) ── */
 .btn-notif {
   position: relative;
