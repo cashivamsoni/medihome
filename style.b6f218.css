@@ -4597,6 +4597,155 @@ body.bulk-mode .timer-panel {
   border-color: rgba(255, 255, 255, 0.7);
 }
 
+/* ── Notification Bell (in header, same glass style as the menu toggle) ── */
+.btn-notif {
+  position: relative;
+  background: rgba(255, 255, 255, 0.18);
+  color: white;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  padding: 8px 11px;
+  border-radius: var(--radius-md);
+  font-size: 1rem;
+  cursor: pointer;
+  transition: var(--transition);
+  backdrop-filter: blur(8px);
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-notif:hover {
+  background: rgba(255, 255, 255, 0.32);
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.btn-notif:active {
+  transform: scale(0.94);
+}
+.btn-notif i {
+  display: block;
+  height: 14px;       /* same box height as the hamburger so both buttons match */
+  line-height: 14px;
+  transform-origin: 50% 12%;
+}
+.btn-notif:hover i,
+.btn-notif.notif-ring i {
+  animation: bellRing 0.7s ease-in-out;
+}
+@keyframes bellRing {
+  0%   { transform: rotate(0); }
+  15%  { transform: rotate(16deg); }
+  30%  { transform: rotate(-14deg); }
+  45%  { transform: rotate(10deg); }
+  60%  { transform: rotate(-8deg); }
+  75%  { transform: rotate(4deg); }
+  100% { transform: rotate(0); }
+}
+.notif-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red-500);
+  color: white;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.9);
+  animation: notifBadgePop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.notif-badge.hidden {
+  display: none;
+}
+@keyframes notifBadgePop {
+  from { transform: scale(0); }
+  to   { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-notif:hover i,
+  .btn-notif.notif-ring i,
+  .notif-badge {
+    animation: none;
+  }
+}
+
+/* ── Notifications modal ─────────────────────────────────── */
+.qty-log-select-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.notif-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+.notif-dose .notif-icon   { background: rgba(245, 158, 11, 0.16); color: #D97706; }
+.notif-backup .notif-icon { background: rgba(244, 63, 94, 0.13);  color: #E11D48; }
+.notif-weight .notif-icon { background: rgba(20, 184, 166, 0.15); color: #0D9488; }
+.notif-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.notif-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.notif-text {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.notif-action {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 0;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--teal-600);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.notif-action:hover {
+  text-decoration: underline;
+}
+.notif-action i {
+  font-size: 0.65rem;
+}
+.notif-empty {
+  text-align: center;
+  padding: 36px 12px;
+  color: var(--text-muted);
+}
+.notif-empty i {
+  font-size: 2rem;
+  color: var(--teal-500);
+  margin-bottom: 10px;
+}
+.notif-empty p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 /* ── App Menu (collapsible, below header — same bg as stats bar) ── */
 .app-menu {
   position: relative;
