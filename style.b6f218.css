@@ -311,6 +311,16 @@ body.modal-open {
   transform: translateY(-1px);
 }
 
+/* Active owner chip (follows scrolling / taps) — same highlight as the active
+   filter chips: tinted fill plus the ring in the chip's own text colour. */
+.owner-chip.active {
+  background: var(--teal-50);
+  color: var(--teal-700);
+  border-color: var(--teal-100);
+  box-shadow: 0 0 0 2.5px currentColor;
+  filter: brightness(0.95);
+}
+
 /* ── Active filter bar ───────────────────────────────────── */
 .active-filter-bar {
   display: flex;
@@ -5423,6 +5433,11 @@ body.bulk-mode .medicine-card {
   border-color: var(--border);
 }
 [data-theme="dark"] .owner-chip:hover {
+  background: #16302C;
+  color: #5EEAD4;
+  border-color: #1F4641;
+}
+[data-theme="dark"] .owner-chip.active {
   background: #16302C;
   color: #5EEAD4;
   border-color: #1F4641;
