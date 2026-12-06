@@ -5853,6 +5853,21 @@ body.compact-view.bulk-mode .medicine-card {
 .btn-menu-toggle.active .hb-bot {
   transform: translateY(0) rotate(-45deg);
 }
+
+/* Hover preview (closed menu only, real-hover devices only): the middle bar
+   shortens and slides right so the three bars look staggered. Transitions, not
+   keyframes, so it eases back smoothly even if the pointer leaves mid-way. */
+@media (hover: hover) {
+  .btn-menu-toggle:not(.active):hover .hb-mid {
+    transform: translateY(0) translateX(3.6px) scaleX(0.6);
+    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-menu-toggle:not(.active):hover .hb-mid {
+    transition: none;
+  }
+}
 /* ── Quantity History Modal ──────────────────────────────── */
 /* Full-screen like #modal above, for the same reason (see its comment). */
 #histModal {
