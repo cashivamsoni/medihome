@@ -102,7 +102,12 @@ function customConfirm(message, opts = {}) {
 
 function customPrompt(message, defaultValue = '', opts = {}) {
   return new Promise(resolve => {
-    _dlgResolve = (val) => resolve(val === true ? document.getElementById('dlgInput').value : null);
+    _dlgResolve = (val) => {
+      const inputEl = document.getElementById('dlgInput');
+      const result = val === true ? inputEl.value : null;
+      if (opts.type === 'password') inputEl.value = ''; // never leave a typed password sitting in the DOM
+      resolve(result);
+    };
     _dlgReset();
     document.getElementById('dlgTitle').textContent = opts.title || 'Enter Value';
     document.getElementById('dlgMessage').textContent = message || '';
@@ -112,7 +117,10 @@ function customPrompt(message, defaultValue = '', opts = {}) {
     input.type = opts.type || 'text';
     input.value = defaultValue || '';
     input.placeholder = opts.placeholder || '';
-    document.getElementById('dlgOkBtn').textContent = opts.okLabel || 'OK';
+    input.autocomplete = opts.type === 'password' ? 'new-password' : ''; // stop password managers autofilling this check
+    const promptOk = document.getElementById('dlgOkBtn');
+    promptOk.textContent = opts.okLabel || 'OK';
+    promptOk.classList.toggle('dlg-danger', !!opts.danger);
     _openDlgOverlay();
     setTimeout(() => { input.focus(); input.select(); }, 60);
   });
@@ -658,6 +666,7 @@ let _branchInitialized = false; // true once the first real page load has run
 let _welcomePopupShownThisSession = false; // shows once per real page load, not on every background sync
 let _welcomeAttentionItems = [];
 let _welcomeOwnerItems = [];
+let lastBackupAt = null; // ms timestamp of the last JSON backup download (stored in the cloud so every device agrees)
 
 // Units that are countable → auto low-stock
 const COUNTABLE_UNITS = [
@@ -831,6 +840,7 @@ function loadData() {
 
   window._fbListen(data => {
     let needsMigrationSave = false;
+    lastBackupAt = (data && !Array.isArray(data) && Number(data.lastBackupAt)) || null;
 
     if (data && data.branches && typeof data.branches === 'object' && Object.keys(data.branches).length) {
       // Current shape: multiple branches
@@ -939,6 +949,7 @@ function loadActiveBranchIntoState() {
   updateStats();
   updateMenuBranchLabel();
   maybeShowWelcomePopup();
+  updateNotificationBadge();
 
   // Keep the Health Diary modal in sync with the authoritative data too,
   // if it happens to be open.
@@ -1037,6 +1048,7 @@ function saveData() {
 
 function saveAllBranches() {
   const payload = { branches, branchOrder, defaultBranchId };
+  if (lastBackupAt) payload.lastBackupAt = lastBackupAt; // Firebase rejects undefined, so only include when set
   window._fbSet(payload).catch(err => {
     showToast('Cloud save failed — check connection.', 'error');
     console.error(err);
@@ -1090,6 +1102,11 @@ function exportBackupJSON() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+
+    // Remember when this happened (drives the "backup is old" notification).
+    lastBackupAt = Date.now();
+    saveAllBranches();
+    updateNotificationBadge();
 
     showToast('Backup downloaded ✓', 'success');
   } catch (err) {
@@ -1150,7 +1167,9 @@ async function handleBackupImportFile(event) {
     // (branches / pre-branches / legacy-array / empty) already normalizes
     // every one of these shapes the moment the realtime listener re-fires,
     // so nothing needs to be reshaped by hand here.
-    await window._fbSet(restored);
+    // Keep the current "last backup downloaded" date — a restore file doesn't carry it.
+    const toWrite = (lastBackupAt && restored && !Array.isArray(restored) && !restored.lastBackupAt) ? { ...restored, lastBackupAt } : restored;
+    await window._fbSet(toWrite);
     showToast('Backup restored ✓', 'success');
   } catch (err) {
     console.error('Restore backup failed:', err);
@@ -1158,15 +1177,42 @@ async function handleBackupImportFile(event) {
   }
 }
 
+function friendlyReauthError(err) {
+  const code = err && err.code;
+  const map = {
+    'auth/wrong-password': 'Incorrect password — nothing was deleted.',
+    'auth/invalid-credential': 'Incorrect password — nothing was deleted.',
+    'auth/invalid-login-credentials': 'Incorrect password — nothing was deleted.',
+    'auth/too-many-requests': 'Too many attempts. Please wait and try again.',
+    'auth/network-request-failed': 'Network error — check your connection.',
+  };
+  return (code && map[code]) || 'Could not verify your password — nothing was deleted.';
+}
+
+// Emptying the database is irreversible, so it asks for the same password used
+// to log in. The check is done by Firebase (re-authentication of the signed-in
+// account), never by comparing against anything stored in the app.
 async function resetToDefault() {
-  if (await customConfirm('Empty the entire medicine database? All medicines will be deleted. This cannot be undone.', { title: 'Empty Database', danger: true })) {
-    medicines = [];
-    saveData();
-    populateAllDropdowns();
-    renderOwnerNavChips();
-    renderAll();
-    showToast('Database emptied.', 'info');
+  const pwd = await customPrompt(
+    'This empties the entire medicine database — all medicines will be deleted and it cannot be undone. Enter your login password to continue.',
+    '',
+    { title: 'Empty Database', type: 'password', placeholder: 'Login password', okLabel: 'Empty Database', danger: true }
+  );
+  if (pwd === null) return; // cancelled
+  if (!pwd) { showToast('Enter your password to continue.', 'error'); return; }
+  try {
+    await window._fbAuth.reauth(pwd);
+  } catch (err) {
+    console.error('Password check failed:', err);
+    showToast(friendlyReauthError(err), 'error');
+    return;
   }
+  medicines = [];
+  saveData();
+  populateAllDropdowns();
+  renderOwnerNavChips();
+  renderAll();
+  showToast('Database emptied.', 'info');
 }
 
 // ── Auto low-stock logic ──────────────────────────────────
@@ -1542,6 +1588,199 @@ function openHealthDiaryFromWelcome(key) {
   currentHealthOwner = key;
   openHealthDiary();
 }
+
+// ── Notifications ─────────────────────────────────────────────
+// Three kinds, all computed live from the data (nothing is stored per
+// notification): missed doses, a JSON backup that hasn't been downloaded for
+// more than NOTIF_BACKUP_DAYS, and owners whose weight hasn't been entered for
+// more than NOTIF_WEIGHT_DAYS (or was never recorded).
+// "Clear" hides what is currently showing, on this device only (localStorage):
+//  - missed doses come back only if a *different* dose gets missed (their id
+//    includes the day and the exact doses),
+//  - backup / weight reminders come back after NOTIF_REPEAT_MS if still due.
+const NOTIF_BACKUP_DAYS = 15;
+const NOTIF_WEIGHT_DAYS = 30;
+const NOTIF_REPEAT_MS = 24 * 60 * 60 * 1000;
+const NOTIF_DISMISS_KEY = 'medihomeDismissedNotifs';
+let _notifDismissed = (function () {
+  try { return JSON.parse(localStorage.getItem(NOTIF_DISMISS_KEY)) || {}; } catch (e) { return {}; }
+})();
+let _notifCurrent = [];     // visible notifications, in the order shown (for the action buttons)
+let _prevNotifCount = 0;
+
+function _saveNotifDismissed() {
+  try { localStorage.setItem(NOTIF_DISMISS_KEY, JSON.stringify(_notifDismissed)); } catch (e) { /* storage blocked — dismissals just won't persist */ }
+}
+
+function buildNotifications() {
+  const out = [];
+  if (!_branchInitialized) return out; // data hasn't arrived yet — don't claim anything is overdue
+  const now = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const slotName = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const fmtDate = ts => new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  // 1. Missed doses (same rule as the welcome popup and the homepage reminder)
+  const today = getTodayLocalStr();
+  buildOwnerAttentionList().forEach(o => {
+    if (!o.missed.length) return;
+    out.push({
+      id: `dose|${o.key}|${today}|${o.missed.map(x => x.name + ':' + x.slots.join('')).join(';')}`,
+      icon: 'fa-capsules', cls: 'notif-dose',
+      title: `${o.label} missed a dose`,
+      text: o.missed.map(x => `${x.name} (${x.slots.map(slotName).join(', ')})`).join(', '),
+      snoozeMs: null,
+      action: { label: 'Open Health Diary', run: () => { currentHealthOwner = o.key; openHealthDiary(); } }
+    });
+  });
+
+  // 2. Backup not downloaded for more than 15 days (or never)
+  if (!lastBackupAt) {
+    out.push({
+      id: 'backup|never', icon: 'fa-cloud-arrow-down', cls: 'notif-backup',
+      title: 'No backup downloaded yet',
+      text: 'Download a JSON backup so your data is safe if anything ever goes wrong.',
+      snoozeMs: NOTIF_REPEAT_MS,
+      action: { label: 'Download backup', run: () => exportBackupJSON() }
+    });
+  } else if (now - lastBackupAt > NOTIF_BACKUP_DAYS * dayMs) {
+    const days = Math.floor((now - lastBackupAt) / dayMs);
+    out.push({
+      id: `backup|${lastBackupAt}`, icon: 'fa-cloud-arrow-down', cls: 'notif-backup',
+      title: `Backup is ${days} days old`,
+      text: `Last downloaded on ${fmtDate(lastBackupAt)}. Download a fresh one to keep your data safe.`,
+      snoozeMs: NOTIF_REPEAT_MS,
+      action: { label: 'Download backup', run: () => exportBackupJSON() }
+    });
+  }
+
+  // 3. Owners whose weight hasn't been updated (or was never recorded)
+  customOwners.filter(o => o.key !== 'shared').forEach(o => {
+    const p = ownerProfiles[o.key] || {};
+    const hasWeight = p.weight !== null && p.weight !== undefined && p.weight !== '';
+    // Profiles saved before weight tracking existed have no weightUpdatedAt;
+    // their last profile edit is the best available stand-in.
+    const ts = p.weightUpdatedAt || (hasWeight ? p.updatedAt : null);
+    const name = o.short || o.key;
+    const action = { label: 'Open Health Profile', run: () => { currentProfileOwner = o.key; openOwnerProfile(); } };
+    if (!hasWeight) {
+      out.push({
+        id: `weight|${o.key}|none`, icon: 'fa-weight-scale', cls: 'notif-weight',
+        title: `${name}'s weight isn't recorded`,
+        text: 'Measure and add the weight in the Health Profile.',
+        snoozeMs: NOTIF_REPEAT_MS, action
+      });
+    } else if (!ts) {
+      out.push({
+        id: `weight|${o.key}|unknown`, icon: 'fa-weight-scale', cls: 'notif-weight',
+        title: `${name}'s weight needs an update`,
+        text: `Weight is ${p.weight} kg but there is no record of when it was measured. Measure again and update it.`,
+        snoozeMs: NOTIF_REPEAT_MS, action
+      });
+    } else if (now - ts > NOTIF_WEIGHT_DAYS * dayMs) {
+      const days = Math.floor((now - ts) / dayMs);
+      out.push({
+        id: `weight|${o.key}|${ts}`, icon: 'fa-weight-scale', cls: 'notif-weight',
+        title: `${name}'s weight not updated in ${days} days`,
+        text: `Last recorded ${p.weight} kg on ${fmtDate(ts)}. Measure again and update it.`,
+        snoozeMs: NOTIF_REPEAT_MS, action
+      });
+    }
+  });
+
+  return out;
+}
+
+function getVisibleNotifications() {
+  const now = Date.now();
+  return buildNotifications().filter(n => {
+    const t = _notifDismissed[n.id];
+    if (!t) return true;
+    return !!(n.snoozeMs && now - t >= n.snoozeMs); // snooze over — show again
+  });
+}
+
+function updateNotificationBadge() {
+  _notifCurrent = getVisibleNotifications();
+  const count = _notifCurrent.length;
+  const badge = document.getElementById('notifBadge');
+  const btn = document.getElementById('notifBtn');
+  if (badge) {
+    badge.textContent = count > 9 ? '9+' : String(count);
+    badge.classList.toggle('hidden', count === 0);
+  }
+  if (btn) {
+    btn.classList.toggle('has-alerts', count > 0);
+    if (count > _prevNotifCount) { // something new arrived — ring once
+      btn.classList.remove('notif-ring');
+      void btn.offsetWidth; // restart the animation
+      btn.classList.add('notif-ring');
+      setTimeout(() => btn.classList.remove('notif-ring'), 1000);
+    }
+  }
+  _prevNotifCount = count;
+  const modal = document.getElementById('notificationsModal');
+  if (modal && !modal.classList.contains('hidden')) renderNotificationsList();
+}
+
+function renderNotificationsList() {
+  const container = document.getElementById('notifListContainer');
+  const clearBtn = document.getElementById('notifClearBtn');
+  if (!container) return;
+  if (clearBtn) clearBtn.disabled = !_notifCurrent.length;
+  if (!_notifCurrent.length) {
+    container.innerHTML = `<div class="notif-empty"><i class="fa-solid fa-circle-check"></i><p>You're all caught up — no notifications.</p></div>`;
+    return;
+  }
+  container.innerHTML = _notifCurrent.map((n, i) => `
+    <div class="mgmt-item health-entry notif-item ${n.cls}">
+      <span class="notif-icon"><i class="fa-solid ${n.icon}"></i></span>
+      <span class="notif-body">
+        <span class="notif-title">${escHtml(n.title)}</span>
+        <span class="notif-text">${escHtml(n.text)}</span>
+        ${n.action ? `<button type="button" class="notif-action" onclick="runNotifAction(${i})">${escHtml(n.action.label)} <i class="fa-solid fa-arrow-right"></i></button>` : ''}
+      </span>
+    </div>
+  `).join('');
+}
+
+function runNotifAction(i) {
+  const n = _notifCurrent[i];
+  if (!n || !n.action) return;
+  closeNotifications();
+  n.action.run();
+}
+
+function clearNotifications() {
+  if (!_notifCurrent.length) return;
+  const now = Date.now();
+  _notifCurrent.forEach(n => { _notifDismissed[n.id] = now; });
+  Object.keys(_notifDismissed).forEach(k => { if (now - _notifDismissed[k] > 45 * 24 * 60 * 60 * 1000) delete _notifDismissed[k]; });
+  _saveNotifDismissed();
+  updateNotificationBadge();
+  showToast('Notifications cleared', 'success');
+}
+
+function openNotifications() {
+  const modal = document.getElementById('notificationsModal');
+  if (!modal || !modal.classList.contains('hidden')) return;
+  _notifCurrent = getVisibleNotifications();
+  renderNotificationsList();
+  modal.classList.remove('hidden');
+  setTimeout(() => modal.classList.add('active'), 10);
+  lockBodyScroll();
+}
+function closeNotifications() {
+  const modal = document.getElementById('notificationsModal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  modal.classList.remove('active');
+  setTimeout(() => modal.classList.add('hidden'), 250);
+  unlockBodyScroll();
+  setTimeout(reconcileBodyScrollLock, 300);
+}
+bindOverlayClose(document.getElementById('notificationsModal'), closeNotifications);
+// Dose slots roll over with the clock, so re-check every minute.
+setInterval(updateNotificationBadge, 60 * 1000);
 
 function dismissWelcomePopup() {
   const overlay = document.getElementById('welcomePopupOverlay');
@@ -2688,7 +2927,7 @@ function unlockBodyScroll() {
 // counter thinks otherwise (or vice versa), reconcile so scroll never gets
 // stuck locked (or unlocked while a modal is genuinely open).
 function reconcileBodyScrollLock() {
-  const anyOpen = ['modal', 'mgmtModal', 'imgViewerModal', 'branchModal', 'healthDiaryModal', 'ownerProfileModal', 'quantityLogModal', 'trashBinModal', 'devicesModal', 'dlgOverlay', 'healthFormOverlay', 'deviceFormOverlay', 'welcomePopupOverlay'].some(id => {
+  const anyOpen = ['modal', 'mgmtModal', 'imgViewerModal', 'branchModal', 'healthDiaryModal', 'ownerProfileModal', 'quantityLogModal', 'trashBinModal', 'devicesModal', 'notificationsModal', 'dlgOverlay', 'healthFormOverlay', 'deviceFormOverlay', 'welcomePopupOverlay'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });
@@ -2706,7 +2945,7 @@ function reconcileBodyScrollLock() {
 // lists, the box itself) would otherwise keep whatever scroll position it had
 // when it was last closed. Watching the 'hidden' class in one place covers
 // every modal, present and future, without touching each open function.
-const MODAL_OVERLAY_IDS = ['modal', 'mgmtModal', 'imgViewerModal', 'branchModal', 'healthDiaryModal', 'ownerProfileModal', 'quantityLogModal', 'trashBinModal', 'devicesModal', 'dlgOverlay', 'healthFormOverlay', 'deviceFormOverlay', 'avatarEditOverlay', 'welcomePopupOverlay'];
+const MODAL_OVERLAY_IDS = ['modal', 'mgmtModal', 'imgViewerModal', 'branchModal', 'healthDiaryModal', 'ownerProfileModal', 'quantityLogModal', 'trashBinModal', 'devicesModal', 'notificationsModal', 'dlgOverlay', 'healthFormOverlay', 'deviceFormOverlay', 'avatarEditOverlay', 'welcomePopupOverlay'];
 function resetModalScrollToTop(overlay) {
   if (!overlay) return;
   overlay.scrollTop = 0;
@@ -4443,10 +4682,11 @@ function _stickyNoteColorClass() {
 
 function ensureOwnerProfile(key) {
   if (!ownerProfiles[key]) {
-    ownerProfiles[key] = { weight: null, height: null, dob: null, gender: '', bloodGroup: '', image: null, notes: '', updatedAt: null };
+    ownerProfiles[key] = { weight: null, weightUpdatedAt: null, height: null, dob: null, gender: '', bloodGroup: '', image: null, notes: '', updatedAt: null };
   }
   if (ownerProfiles[key].notes === undefined) ownerProfiles[key].notes = ''; // backfill for profiles saved before Quick Notes existed
   if (ownerProfiles[key].bloodGroup === undefined) ownerProfiles[key].bloodGroup = ''; // backfill for profiles saved before Blood Group existed
+  if (ownerProfiles[key].weightUpdatedAt === undefined) ownerProfiles[key].weightUpdatedAt = null; // backfill for profiles saved before weight-update tracking
   return ownerProfiles[key];
 }
 
@@ -4911,7 +5151,7 @@ function enterProfileEditMode() {
   // Only the five form fields are snapshotted — the profile photo has its
   // own self-contained edit dialog with its own Save/Cancel, and stays that
   // way regardless of this Edit mode, so it's deliberately not included here.
-  _ownerProfileEditSnapshot = { weight: p.weight, height: p.height, dob: p.dob, gender: p.gender, bloodGroup: p.bloodGroup };
+  _ownerProfileEditSnapshot = { weight: p.weight, weightUpdatedAt: p.weightUpdatedAt ?? null, height: p.height, dob: p.dob, gender: p.gender, bloodGroup: p.bloodGroup };
   ownerProfileEditMode = true;
   renderOwnerProfileContent();
   _setProfileEditButtonsVisibility();
@@ -4968,6 +5208,9 @@ function handleProfileVitalInput(field, value) {
     // keyboards where type="number" doesn't surface a decimal key.
     const num = value.trim() === '' ? null : parseFloat(value);
     p[field] = (num === null || isNaN(num)) ? null : num;
+    // Remember when the weight itself was last entered — drives the "weight not
+    // updated" notification (p.updatedAt also moves for notes/photo/height edits).
+    if (field === 'weight') p.weightUpdatedAt = p.weight == null ? null : Date.now();
   }
   p.updatedAt = Date.now();
   updateProfileMetricsDisplay();
