@@ -1747,7 +1747,10 @@ function renderNotificationsList() {
 function runNotifAction(i) {
   const n = _notifCurrent[i];
   if (!n || !n.action) return;
-  closeNotifications();
+  // The notifications modal deliberately stays open underneath: the target
+  // modal opens on top of it, and the list refreshes itself (via
+  // updateNotificationBadge after every data change) so resolved items drop
+  // out by the time you close back to it.
   n.action.run();
 }
 
